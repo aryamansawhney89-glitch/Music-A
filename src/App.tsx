@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MobileNav, Sidebar, TopBar } from "./components/Chrome";
 import { NowPlaying, PlayerBar, QueueDrawer, Toasts } from "./components/Player";
 import { StoreProvider, useStore } from "./state/store";
@@ -115,6 +115,25 @@ function DropLayer() {
   );
 }
 
+function YoutubeDock() {
+  const { usingYoutube, nowOpen } = useStore();
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap || document.getElementById("yt-dock")) return;
+    const host = document.createElement("div");
+    host.id = "yt-dock";
+    wrap.appendChild(host);
+  }, []);
+  return (
+    <div
+      id="yt-dock-wrap"
+      ref={wrapRef}
+      className={`yt-dock${usingYoutube ? " on" : ""}${nowOpen ? " stage" : ""}`}
+    />
+  );
+}
+
 function Shell() {
   return (
     <div className="app">
@@ -125,6 +144,7 @@ function Shell() {
           <Router />
         </main>
       </div>
+      <YoutubeDock />
       <PlayerBar />
       <MobileNav />
       <NowPlaying />

@@ -79,3 +79,9 @@ export const UploadIcon = (p: P) => (
 export const TrashIcon = (p: P) => (
   <Icon {...p}><path d="M5 7h14M9 7V5h6v2M8 7l1 13h6l1-13" /></Icon>
 );
+export const GearIcon = (p: P) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 3.5v2.2M12 18.3V20.5M4.9 6.5l1.6 1.6M17.5 15.9l1.6 1.6M3.5 12h2.2M18.3 12H20.5M4.9 17.5l1.6-1.6M17.5 8.1l1.6-1.6" />
+  </Icon>
+);

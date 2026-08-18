@@ -63,6 +63,7 @@ export function PlayerBar() {
     setNowOpen,
     setQueueOpen,
     queueOpen,
+    usingYoutube,
   } = useStore();
   const bands = useMiniBands(Boolean(playing && current));
 
@@ -100,6 +101,8 @@ export function PlayerBar() {
                 Live
               </span>
             )}
+            {current.preview && <span className="pill">Preview</span>}
+            {usingYoutube && !current.preview && <span className="pill yt">YouTube</span>}
             {current.artist}
           </div>
         </div>
@@ -256,6 +259,7 @@ export function NowPlaying() {
             {current.artist}
             {current.album ? ` · ${current.album}` : ""}
           </p>
+          {current.preview && <p className="note" style={{ marginTop: 8 }}>30-second preview — full playback uses YouTube’s official player when a match is found.</p>}
           {current.license && <p className="note" style={{ marginTop: 8 }}>{current.license}</p>}
         </div>
         <div className="np-controls">

@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { PLAYLISTS } from "../data/catalog";
+import { getYoutubeKey, setYoutubeKey } from "../lib/youtube";
 import { useStore } from "../state/store";
-import { CompassIcon, HomeIcon, LibraryIcon, PlusIcon, RadioIcon, SearchIcon } from "./icons";
+import { CompassIcon, GearIcon, HomeIcon, LibraryIcon, PlusIcon, RadioIcon, SearchIcon } from "./icons";
 
 export function Sidebar() {
   const { view, go, playlists, createPlaylist } = useStore();
@@ -65,14 +66,16 @@ export function Sidebar() {
 }
 
 export function TopBar() {
-  const { search, setSearch, go, view } = useStore();
+  const { search, setSearch, go, view, toast } = useStore();
+  const [settings, setSettings] = useState(false);
+  const [key, setKey] = useState(getYoutubeKey);
   return (
     <header className="topbar">
       <label className="search">
         <SearchIcon size={18} />
         <input
           value={search}
-          placeholder="Search tracks, radio, the Archive…"
+          placeholder="Search any song or artist…"
           onChange={(e) => {
             setSearch(e.target.value);
             if (view.name !== "search") go({ name: "search" });
@@ -82,7 +85,45 @@ export function TopBar() {
           }}
         />
       </label>
-      <div className="chip">Free · yours to keep</div>
+      <div className="chip">Search any song</div>
+      <button className="icon-btn" aria-label="Settings" onClick={() => setSettings(true)}>
+        <GearIcon />
+      </button>
+      {settings && (
+        <div className="modal-back" onClick={() => setSettings(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Playback</h3>
+            <p className="note">
+              Songs play through YouTube’s official player. A free YouTube Data API key makes matches more reliable.
+              Without one, Musica still searches public indexes for a video ID — it never rips audio.
+            </p>
+            <label className="field">
+              YouTube Data API key
+              <input
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                placeholder="Optional · AIza…"
+                autoComplete="off"
+              />
+            </label>
+            <div className="row-actions">
+              <button
+                className="btn primary sm"
+                onClick={() => {
+                  setYoutubeKey(key);
+                  setSettings(false);
+                  toast(key.trim() ? "Saved YouTube API key" : "Using public search only");
+                }}
+              >
+                Save
+              </button>
+              <button className="btn ghost sm" onClick={() => setSettings(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

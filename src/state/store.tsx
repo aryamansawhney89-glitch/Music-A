@@ -13,6 +13,7 @@ import { idbAll, idbDelete, idbPut } from "../lib/idb";
 import { readAudioTags, readDuration } from "../lib/id3";
 import { engine } from "../lib/engine";
 import { shuffleInPlace, uid } from "../lib/format";
+import { isYoutubeTrack, resolveYoutubeId, youtube } from "../lib/youtube";
 import type { Playlist, RepeatMode, Toast, Track, View } from "../types";
 
 const LS_KEY = "musica-library-v1";
@@ -105,6 +106,7 @@ interface Store {
   dismissToast: (id: number) => void;
   lookup: (id: string) => Track | undefined;
   playlistTracks: (playlist: Playlist) => Track[];
+  usingYoutube: boolean;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -132,6 +134,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [playlists, setPlaylists] = useState<Playlist[]>(persist.current.playlists);
   const [localTracks, setLocalTracks] = useState<Track[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [usingYoutube, setUsingYoutube] = useState(false);
 
   const queueRef = useRef(queue);
   const indexRef = useRef(index);
@@ -229,29 +232,68 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setBuffering(true);
       setPlaying(false);
       remember(track);
-      try {
-        const cors = track.source === "local" || track.source === "catalog" || track.source === "archive";
-        await engine.loadAndPlay(track.urls, {
-          cors,
-          volume: mutedRef.current ? 0 : volumeRef.current,
-        });
-        if (gen !== loadGen.current) return;
-        setBuffering(false);
-        setPlaying(true);
-        setDuration(track.live ? 0 : engine.duration || track.duration || 0);
+      const vol = mutedRef.current ? 0 : volumeRef.current;
+      const markPlaying = (t: Track, durationHint: number) => {
         if ("mediaSession" in navigator) {
           navigator.mediaSession.metadata = new MediaMetadata({
-            title: track.title,
-            artist: track.artist,
-            album: track.album || (track.live ? "Live" : "Musica"),
-            artwork: track.cover ? [{ src: track.cover, sizes: "512x512", type: "image/jpeg" }] : [],
+            title: t.title,
+            artist: t.artist,
+            album: t.album || (t.live ? "Live" : "Musica"),
+            artwork: t.cover ? [{ src: t.cover, sizes: "512x512", type: "image/jpeg" }] : [],
           });
           navigator.mediaSession.playbackState = "playing";
         }
+        setDuration(t.live ? 0 : durationHint || t.duration || 0);
+      };
+      try {
+        if (isYoutubeTrack(track)) {
+          engine.pause();
+          try {
+            const videoId = await resolveYoutubeId(track);
+            if (gen !== loadGen.current) return;
+            if (videoId) {
+              const nextTrack = { ...track, youtubeId: videoId, preview: false };
+              setCurrent(nextTrack);
+              setUsingYoutube(true);
+              await youtube.loadAndPlay(videoId, vol);
+              if (gen !== loadGen.current) return;
+              setBuffering(false);
+              setPlaying(true);
+              markPlaying(nextTrack, youtube.duration || track.duration || 0);
+              return;
+            }
+          } catch {
+            /* fall through to preview */
+          }
+          youtube.stop();
+          setUsingYoutube(false);
+          if (track.urls.length) {
+            const preview = { ...track, preview: true };
+            setCurrent(preview);
+            await engine.loadAndPlay(track.urls, { cors: false, volume: vol });
+            if (gen !== loadGen.current) return;
+            setBuffering(false);
+            setPlaying(true);
+            markPlaying(preview, engine.duration || 30);
+            toast("Playing a 30-second preview — no embeddable YouTube match.");
+            return;
+          }
+          throw new Error("no source");
+        }
+
+        youtube.stop();
+        setUsingYoutube(false);
+        const cors = track.source === "local" || track.source === "catalog" || track.source === "archive";
+        await engine.loadAndPlay(track.urls, { cors, volume: vol });
+        if (gen !== loadGen.current) return;
+        setBuffering(false);
+        setPlaying(true);
+        markPlaying(track, engine.duration || track.duration || 0);
       } catch {
         if (gen !== loadGen.current) return;
         setBuffering(false);
         setPlaying(false);
+        setUsingYoutube(false);
         toast(`Couldn’t play “${track.title}”. Skipping.`);
         window.setTimeout(() => {
           if (gen === loadGen.current) nextRef.current();
@@ -282,13 +324,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     setPlaying(false);
     engine.pause();
+    youtube.pause();
   }, [start]);
 
   nextRef.current = next;
 
   const prev = useCallback(() => {
-    if (engine.currentTime > 3) {
-      engine.seek(0);
+    const t = youtube.active ? youtube.currentTime : engine.currentTime;
+    if (t > 3) {
+      if (youtube.active) youtube.seek(0);
+      else engine.seek(0);
       setProgress(0);
       return;
     }
@@ -301,7 +346,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [start]);
 
   useEffect(() => {
-    return engine.on((event) => {
+    const offAudio = engine.on((event) => {
+      if (youtube.active) return;
       if (event === "time") {
         setProgress(engine.currentTime);
         const d = engine.duration;
@@ -320,23 +366,65 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (event === "waiting") setBuffering(true);
       if (event === "canplay") setBuffering(false);
     });
-  }, []);
+    const offYt = youtube.on((event) => {
+      if (event === "time") {
+        setProgress(youtube.currentTime);
+        const d = youtube.duration;
+        if (d) setDuration(d);
+      }
+      if (event === "ended") nextRef.current();
+      if (event === "playing") {
+        setPlaying(true);
+        setBuffering(false);
+        setUsingYoutube(true);
+      }
+      if (event === "pause") setPlaying(false);
+      if (event === "waiting") setBuffering(true);
+      if (event === "canplay") setBuffering(false);
+      if (event === "error") {
+        const track = currentRef.current;
+        if (track?.urls.length) {
+          youtube.stop();
+          setUsingYoutube(false);
+          void engine
+            .loadAndPlay(track.urls, { cors: false, volume: mutedRef.current ? 0 : volumeRef.current })
+            .then(() => {
+              setCurrent({ ...track, preview: true });
+              setPlaying(true);
+              setBuffering(false);
+              toast("This video can’t be embedded. Playing a 30-second preview.");
+            })
+            .catch(() => nextRef.current());
+        } else {
+          toast("This video can’t be embedded.");
+          nextRef.current();
+        }
+      }
+    });
+    return () => {
+      offAudio();
+      offYt();
+    };
+  }, [toast]);
 
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
     navigator.mediaSession.setActionHandler("play", () => {
-      void engine.play();
+      if (youtube.active) void youtube.play();
+      else void engine.play();
       setPlaying(true);
     });
     navigator.mediaSession.setActionHandler("pause", () => {
-      engine.pause();
+      if (youtube.active) youtube.pause();
+      else engine.pause();
       setPlaying(false);
     });
     navigator.mediaSession.setActionHandler("previoustrack", () => prev());
     navigator.mediaSession.setActionHandler("nexttrack", () => next());
     navigator.mediaSession.setActionHandler("seekto", (e) => {
       if (typeof e.seekTime === "number") {
-        engine.seek(e.seekTime);
+        if (youtube.active) youtube.seek(e.seekTime);
+        else engine.seek(e.seekTime);
         setProgress(e.seekTime);
       }
     });
@@ -384,6 +472,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const toggle = useCallback(() => {
     if (!currentRef.current) return;
+    if (youtube.active) {
+      if (youtube.paused) {
+        void youtube.play().then(() => setPlaying(true)).catch(() => toast("Playback was blocked."));
+      } else {
+        youtube.pause();
+        setPlaying(false);
+      }
+      return;
+    }
     if (engine.paused) {
       void engine.play().then(() => setPlaying(true)).catch(() => toast("Playback was blocked."));
     } else {
@@ -393,7 +490,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [toast]);
 
   const seek = useCallback((t: number) => {
-    engine.seek(t);
+    if (youtube.active) youtube.seek(t);
+    else engine.seek(t);
     setProgress(t);
   }, []);
 
@@ -621,6 +719,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       dismissToast,
       lookup,
       playlistTracks,
+      usingYoutube,
     }),
     [
       view,
@@ -671,6 +770,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       dismissToast,
       lookup,
       playlistTracks,
+      usingYoutube,
     ],
   );
 

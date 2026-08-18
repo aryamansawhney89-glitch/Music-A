@@ -1,6 +1,6 @@
 export type RepeatMode = "off" | "all" | "one";
 
-export type TrackSource = "catalog" | "radio" | "archive" | "local";
+export type TrackSource = "catalog" | "radio" | "archive" | "local" | "song";
 
 export type View =
   | { name: "home" }
@@ -28,6 +28,10 @@ export interface Track {
   year?: string;
   description?: string;
   tags?: string[];
+  youtubeId?: string;
+  youtubeQuery?: string;
+  storeUrl?: string;
+  preview?: boolean;
 }
 
 export interface Playlist {

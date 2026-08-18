@@ -4,6 +4,7 @@ A free music app you can actually play. No account. No premium tier.
 
 **Musica** is a browser player for:
 
+- **Any song you search** — Apple / Deezer catalog results, played through [YouTube’s official iframe player](https://developers.google.com/youtube/iframe_api_reference). If a video can’t be embedded, you get the legal 30-second preview instead. This is not a stream ripper.
 - **Editorial mixes** — Night Drive, Deep Focus, After Hours, and more, built from [Mixkit](https://mixkit.co/license/#musicFree) royalty-free tracks
 - **Live radio** — SomaFM, Radio Paradise, KEXP, FIP, NTS, plus the open [radio-browser](https://www.radio-browser.info/) directory
 - **Internet Archive** — search netlabels and Creative Commons albums, then play them as albums

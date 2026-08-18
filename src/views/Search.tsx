@@ -4,13 +4,15 @@ import { PlaylistCard, Section, StationCard, TrackList } from "../components/Med
 import { CATALOG, RADIO, searchCatalog, searchPlaylists, searchRadio } from "../data/catalog";
 import { searchArchive } from "../lib/archive";
 import { searchRadioBrowser } from "../lib/radio";
+import { searchSongs } from "../lib/songs";
+import { searchYoutubeTracks } from "../lib/youtube";
 import { useStore } from "../state/store";
 import type { ArchiveAlbum, Track } from "../types";
 
 export function SearchView() {
   const { search, localTracks, playlists, go } = useStore();
   const q = search.trim();
-  const songs = q ? searchCatalog(q) : CATALOG.slice(0, 8);
+  const catalogHits = q ? searchCatalog(q) : CATALOG.slice(0, 8);
   const lists = q ? searchPlaylists(q) : [];
   const radio = q ? searchRadio(q) : RADIO.slice(0, 6);
   const local = q
@@ -20,26 +22,41 @@ export function SearchView() {
     ? playlists.filter((p) => p.title.toLowerCase().includes(q.toLowerCase()))
     : [];
 
+  const [songs, setSongs] = useState<Track[]>([]);
   const [archive, setArchive] = useState<ArchiveAlbum[]>([]);
   const [moreRadio, setMoreRadio] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!q) {
+      setSongs([]);
       setArchive([]);
       setMoreRadio([]);
+      setLoading(false);
       return;
     }
     let live = true;
     setLoading(true);
+    setSongs([]);
     const t = window.setTimeout(() => {
-      Promise.allSettled([searchArchive(q, 12), searchRadioBrowser(q, 10)]).then(([a, r]) => {
+      Promise.allSettled([
+        searchSongs(q),
+        searchArchive(q, 8),
+        searchRadioBrowser(q, 8),
+      ]).then(async ([songRes, archiveRes, radioRes]) => {
         if (!live) return;
-        setArchive(a.status === "fulfilled" ? a.value : []);
-        setMoreRadio(r.status === "fulfilled" ? r.value : []);
+        let found = songRes.status === "fulfilled" ? songRes.value : [];
+        if (!found.length) {
+          const yt = await searchYoutubeTracks(q).catch(() => [] as Track[]);
+          if (!live) return;
+          found = yt;
+        }
+        setSongs(found);
+        setArchive(archiveRes.status === "fulfilled" ? archiveRes.value : []);
+        setMoreRadio(radioRes.status === "fulfilled" ? radioRes.value : []);
         setLoading(false);
       });
-    }, 320);
+    }, 280);
     return () => {
       live = false;
       window.clearTimeout(t);
@@ -50,8 +67,10 @@ export function SearchView() {
     return (
       <div>
         <div className="kicker">Search</div>
-        <h1 className="page-title">Find something to put on</h1>
-        <p className="lede">Tracks from Mixkit, live radio, your files, and the Internet Archive.</p>
+        <h1 className="page-title">Any song you can name</h1>
+        <p className="lede">
+          Type an artist or title. Results come from Apple Music’s catalog and play through YouTube’s official player.
+        </p>
         <Section title="Try a station">
           <div className="scroller">
             {RADIO.slice(0, 8).map((s) => (
@@ -59,35 +78,48 @@ export function SearchView() {
             ))}
           </div>
         </Section>
-        <Section title="Popular free tracks">
-          <TrackList tracks={songs} />
+        <Section title="Royalty-free on tap">
+          <TrackList tracks={catalogHits} />
         </Section>
       </div>
     );
   }
 
   const empty =
-    !songs.length && !lists.length && !radio.length && !local.length && !yours.length && !archive.length && !moreRadio.length && !loading;
+    !songs.length &&
+    !catalogHits.length &&
+    !lists.length &&
+    !radio.length &&
+    !local.length &&
+    !yours.length &&
+    !archive.length &&
+    !moreRadio.length &&
+    !loading;
 
   return (
     <div>
       <div className="kicker">Results</div>
       <h1 className="page-title">“{q}”</h1>
-      {loading && <p className="note">Looking through radio and the Archive…</p>}
+      {loading && <p className="note">Searching the catalog…</p>}
       {empty && (
         <div className="empty">
           <h3>Nothing matched</h3>
-          <p>Try “jazz”, “ambient”, or an artist name. You can also drop your own files onto the app.</p>
+          <p>Try the full title plus the artist — “Blinding Lights The Weeknd” works better than a fragment.</p>
         </div>
+      )}
+      {songs.length > 0 && (
+        <Section title="Songs">
+          <TrackList tracks={songs} />
+        </Section>
       )}
       {local.length > 0 && (
         <Section title="Your files">
           <TrackList tracks={local} />
         </Section>
       )}
-      {songs.length > 0 && (
-        <Section title="Songs">
-          <TrackList tracks={songs} />
+      {catalogHits.length > 0 && q && (
+        <Section title="In Musica’s free library">
+          <TrackList tracks={catalogHits} />
         </Section>
       )}
       {(lists.length > 0 || yours.length > 0) && (
