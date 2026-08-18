@@ -1,0 +1,16 @@
+{
+  "name": "Musica",
+  "short_name": "Musica",
+  "description": "A free music app — radio, royalty-free tracks, and your library.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#070709",
+  "theme_color": "#070709",
+  "icons": [
+    {
+      "src": "/brand/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
