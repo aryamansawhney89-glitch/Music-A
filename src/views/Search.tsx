@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { Cover } from "../components/Cover";
 import { PlaylistCard, Section, StationCard, TrackList } from "../components/Media";
 import { CATALOG, RADIO, searchCatalog, searchPlaylists, searchRadio } from "../data/catalog";
+import { searchAudius } from "../lib/audius";
 import { searchArchive } from "../lib/archive";
 import { searchRadioBrowser } from "../lib/radio";
-import { searchSongs } from "../lib/songs";
-import { searchYoutubeTracks } from "../lib/youtube";
 import { useStore } from "../state/store";
 import type { ArchiveAlbum, Track } from "../types";
 
@@ -22,14 +21,14 @@ export function SearchView() {
     ? playlists.filter((p) => p.title.toLowerCase().includes(q.toLowerCase()))
     : [];
 
-  const [songs, setSongs] = useState<Track[]>([]);
+  const [freeTracks, setFreeTracks] = useState<Track[]>([]);
   const [archive, setArchive] = useState<ArchiveAlbum[]>([]);
   const [moreRadio, setMoreRadio] = useState<Track[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     if (!q) {
-      setSongs([]);
+      setFreeTracks([]);
       setArchive([]);
       setMoreRadio([]);
       setLoading(false);
@@ -37,25 +36,17 @@ export function SearchView() {
     }
     let live = true;
     setLoading(true);
-    setSongs([]);
+    setFreeTracks([]);
     const t = window.setTimeout(() => {
-      Promise.allSettled([
-        searchSongs(q),
-        searchArchive(q, 8),
-        searchRadioBrowser(q, 8),
-      ]).then(async ([songRes, archiveRes, radioRes]) => {
-        if (!live) return;
-        let found = songRes.status === "fulfilled" ? songRes.value : [];
-        if (!found.length) {
-          const yt = await searchYoutubeTracks(q).catch(() => [] as Track[]);
+      Promise.allSettled([searchAudius(q), searchArchive(q, 8), searchRadioBrowser(q, 8)]).then(
+        ([audiusRes, archiveRes, radioRes]) => {
           if (!live) return;
-          found = yt;
-        }
-        setSongs(found);
-        setArchive(archiveRes.status === "fulfilled" ? archiveRes.value : []);
-        setMoreRadio(radioRes.status === "fulfilled" ? radioRes.value : []);
-        setLoading(false);
-      });
+          setFreeTracks(audiusRes.status === "fulfilled" ? audiusRes.value : []);
+          setArchive(archiveRes.status === "fulfilled" ? archiveRes.value : []);
+          setMoreRadio(radioRes.status === "fulfilled" ? radioRes.value : []);
+          setLoading(false);
+        },
+      );
     }, 280);
     return () => {
       live = false;
@@ -67,9 +58,10 @@ export function SearchView() {
     return (
       <div>
         <div className="kicker">Search</div>
-        <h1 className="page-title">Any song you can name</h1>
+        <h1 className="page-title">Free music, full tracks</h1>
         <p className="lede">
-          Type an artist or title. Connect Spotify Premium for full audio with no video. Without it, you get a 30-second preview or a visible YouTube player.
+          Search Audius, live radio, and the Internet Archive. No account. Artists who upload here meant for you to
+          press play.
         </p>
         <Section title="Try a station">
           <div className="scroller">
@@ -86,7 +78,7 @@ export function SearchView() {
   }
 
   const empty =
-    !songs.length &&
+    !freeTracks.length &&
     !catalogHits.length &&
     !lists.length &&
     !radio.length &&
@@ -100,16 +92,19 @@ export function SearchView() {
     <div>
       <div className="kicker">Results</div>
       <h1 className="page-title">“{q}”</h1>
-      {loading && <p className="note">Searching the catalog…</p>}
+      {loading && <p className="note">Searching free catalogs…</p>}
       {empty && (
         <div className="empty">
-          <h3>Nothing matched</h3>
-          <p>Try the full title plus the artist — “Blinding Lights The Weeknd” works better than a fragment.</p>
+          <h3>Nothing free matched</h3>
+          <p>
+            Chart hits usually aren’t here — those need a licensed service. Try an independent artist, a genre like
+            “lofi”, or drop your own files onto the app.
+          </p>
         </div>
       )}
-      {songs.length > 0 && (
-        <Section title="Songs">
-          <TrackList tracks={songs} />
+      {freeTracks.length > 0 && (
+        <Section title="Free full tracks">
+          <TrackList tracks={freeTracks} />
         </Section>
       )}
       {local.length > 0 && (
@@ -118,7 +113,7 @@ export function SearchView() {
         </Section>
       )}
       {catalogHits.length > 0 && q && (
-        <Section title="In Musica’s free library">
+        <Section title="In Musica’s library">
           <TrackList tracks={catalogHits} />
         </Section>
       )}

@@ -1,14 +1,7 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { PLAYLISTS } from "../data/catalog";
-import {
-  beginSpotifyLogin,
-  getSpotifyClientId,
-  logoutSpotify,
-  redirectUri,
-  setSpotifyClientId,
-} from "../lib/spotify";
 import { useStore } from "../state/store";
-import { CompassIcon, GearIcon, HomeIcon, LibraryIcon, PlusIcon, RadioIcon, SearchIcon } from "./icons";
+import { CompassIcon, HomeIcon, LibraryIcon, PlusIcon, RadioIcon, SearchIcon } from "./icons";
 
 export function Sidebar() {
   const { view, go, playlists, createPlaylist } = useStore();
@@ -72,18 +65,14 @@ export function Sidebar() {
 }
 
 export function TopBar() {
-  const { search, setSearch, go, view, toast, spotifyReady, spotifyPremium, spotifyName, refreshSpotify } = useStore();
-  const [settings, setSettings] = useState(false);
-  const [clientId, setClientId] = useState(getSpotifyClientId);
-  const redirect = useMemo(() => (typeof window === "undefined" ? "" : redirectUri()), [settings]);
-
+  const { search, setSearch, go, view } = useStore();
   return (
     <header className="topbar">
       <label className="search">
         <SearchIcon size={18} />
         <input
           value={search}
-          placeholder="Search any song or artist…"
+          placeholder="Search free music, radio, the Archive…"
           onChange={(e) => {
             setSearch(e.target.value);
             if (view.name !== "search") go({ name: "search" });
@@ -93,77 +82,7 @@ export function TopBar() {
           }}
         />
       </label>
-      <button className={`chip ${spotifyPremium ? "ok" : ""}`} onClick={() => setSettings(true)}>
-        {spotifyPremium ? `Spotify · ${spotifyName || "Premium"}` : "Connect Spotify for full audio"}
-      </button>
-      <button className="icon-btn" aria-label="Settings" onClick={() => setSettings(true)}>
-        <GearIcon />
-      </button>
-      {settings && (
-        <div className="modal-back" onClick={() => setSettings(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Full audio</h3>
-            <p className="note">
-              Commercial songs can’t be ripped as hidden MP3s. Connect{" "}
-              <strong>Spotify Premium</strong> and Musica plays the official audio stream — no video.
-            </p>
-            <ol className="steps">
-              <li>
-                Create an app at{" "}
-                <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
-                  developer.spotify.com/dashboard
-                </a>
-              </li>
-              <li>
-                Add this Redirect URI exactly:
-                <code className="uri">{redirect}</code>
-              </li>
-              <li>Paste the Client ID, save, then connect.</li>
-            </ol>
-            <label className="field">
-              Spotify Client ID
-              <input
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                placeholder="From your Spotify dashboard"
-                autoComplete="off"
-              />
-            </label>
-            {spotifyReady && (
-              <p className="note">
-                Signed in as {spotifyName || "Spotify"}
-                {spotifyPremium ? " · Premium" : " · Free accounts only get previews"}
-              </p>
-            )}
-            <div className="row-actions">
-              <button
-                className="btn primary sm"
-                onClick={() => {
-                  setSpotifyClientId(clientId);
-                  void beginSpotifyLogin().catch((err: Error) => toast(err.message));
-                }}
-              >
-                {spotifyReady ? "Reconnect" : "Connect Spotify"}
-              </button>
-              {spotifyReady && (
-                <button
-                  className="btn ghost sm"
-                  onClick={() => {
-                    logoutSpotify();
-                    void refreshSpotify();
-                    toast("Disconnected Spotify");
-                  }}
-                >
-                  Disconnect
-                </button>
-              )}
-              <button className="btn ghost sm" onClick={() => setSettings(false)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <div className="chip">Free · no account</div>
     </header>
   );
 }

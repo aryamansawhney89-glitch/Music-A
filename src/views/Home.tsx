@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { PlaylistCard, Section, StationCard, TrackCard } from "../components/Media";
 import { CATALOG, PLAYLISTS, RADIO, greeting } from "../data/catalog";
+import { trendingAudius } from "../lib/audius";
 import { featuredArchive } from "../lib/archive";
 import { useStore } from "../state/store";
-import type { ArchiveAlbum } from "../types";
+import type { ArchiveAlbum, Track } from "../types";
 import { Cover } from "../components/Cover";
 
 export function Home() {
@@ -11,12 +12,18 @@ export function Home() {
   const { hello, line } = greeting();
   const featured = PLAYLISTS[0];
   const [archive, setArchive] = useState<ArchiveAlbum[]>([]);
+  const [trending, setTrending] = useState<Track[]>([]);
 
   useEffect(() => {
     let live = true;
     featuredArchive()
       .then((rows) => {
         if (live) setArchive(rows);
+      })
+      .catch(() => undefined);
+    trendingAudius()
+      .then((rows) => {
+        if (live) setTrending(rows);
       })
       .catch(() => undefined);
     return () => {
@@ -62,6 +69,16 @@ export function Home() {
           ))}
         </div>
       </Section>
+
+      {trending.length > 0 && (
+        <Section title="Trending on Audius">
+          <div className="scroller">
+            {trending.map((t) => (
+              <TrackCard key={t.id} track={t} context={trending} />
+            ))}
+          </div>
+        </Section>
+      )}
 
       <Section title="Live right now" action="All radio" onAction={() => go({ name: "radio" })}>
         <div className="scroller">

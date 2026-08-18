@@ -381,5 +381,5 @@ class YoutubeBridge {
 export const youtube = new YoutubeBridge();
 
 export function isYoutubeTrack(track: Track): boolean {
-  return track.source === "song" || Boolean(track.youtubeId || track.youtubeQuery);
+  return track.source === "song" && Boolean(track.youtubeId || track.youtubeQuery);
 }

@@ -1,6 +1,6 @@
 export type RepeatMode = "off" | "all" | "one";
 
-export type TrackSource = "catalog" | "radio" | "archive" | "local" | "song";
+export type TrackSource = "catalog" | "radio" | "archive" | "local" | "song" | "audius";
 
 export type View =
   | { name: "home" }
