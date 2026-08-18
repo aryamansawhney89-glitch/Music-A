@@ -32,6 +32,7 @@ export interface Track {
   youtubeQuery?: string;
   storeUrl?: string;
   preview?: boolean;
+  spotifyUri?: string;
 }
 
 export interface Playlist {

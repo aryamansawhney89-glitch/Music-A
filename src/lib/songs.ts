@@ -1,5 +1,6 @@
 import type { Track } from "../types";
 import { jsonp } from "./jsonp";
+import { getAccessToken, searchSpotify } from "./spotify";
 
 interface ItunesSong {
   trackId: number;

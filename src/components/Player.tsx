@@ -64,6 +64,7 @@ export function PlayerBar() {
     setQueueOpen,
     queueOpen,
     usingYoutube,
+    usingSpotify,
   } = useStore();
   const bands = useMiniBands(Boolean(playing && current));
 
@@ -102,6 +103,7 @@ export function PlayerBar() {
               </span>
             )}
             {current.preview && <span className="pill">Preview</span>}
+            {usingSpotify && !current.preview && <span className="pill sp">Spotify</span>}
             {usingYoutube && !current.preview && <span className="pill yt">YouTube</span>}
             {current.artist}
           </div>

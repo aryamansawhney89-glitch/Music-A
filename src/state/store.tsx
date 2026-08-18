@@ -13,6 +13,13 @@ import { idbAll, idbDelete, idbPut } from "../lib/idb";
 import { readAudioTags, readDuration } from "../lib/id3";
 import { engine } from "../lib/engine";
 import { shuffleInPlace, uid } from "../lib/format";
+import {
+  canPlaySpotifyAudio,
+  fetchSpotifyProfile,
+  handleSpotifyRedirect,
+  isSpotifyAuthed,
+  spotify,
+} from "../lib/spotify";
 import { isYoutubeTrack, resolveYoutubeId, youtube } from "../lib/youtube";
 import type { Playlist, RepeatMode, Toast, Track, View } from "../types";
 
@@ -107,6 +114,11 @@ interface Store {
   lookup: (id: string) => Track | undefined;
   playlistTracks: (playlist: Playlist) => Track[];
   usingYoutube: boolean;
+  usingSpotify: boolean;
+  spotifyReady: boolean;
+  spotifyPremium: boolean;
+  spotifyName: string;
+  refreshSpotify: () => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -135,6 +147,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [localTracks, setLocalTracks] = useState<Track[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [usingYoutube, setUsingYoutube] = useState(false);
+  const [usingSpotify, setUsingSpotify] = useState(false);
+  const [spotifyReady, setSpotifyReady] = useState(isSpotifyAuthed);
+  const [spotifyPremium, setSpotifyPremium] = useState(false);
+  const [spotifyName, setSpotifyName] = useState("");
 
   const queueRef = useRef(queue);
   const indexRef = useRef(index);
@@ -143,12 +159,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const volumeRef = useRef(volume);
   const mutedRef = useRef(muted);
   const loadGen = useRef(0);
+  const spotifyPremiumRef = useRef(false);
   queueRef.current = queue;
   indexRef.current = index;
   repeatRef.current = repeat;
   currentRef.current = current;
   volumeRef.current = volume;
   mutedRef.current = muted;
+  spotifyPremiumRef.current = spotifyPremium;
 
   useEffect(() => {
     const data: PersistShape = {
@@ -170,7 +188,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [liked, recents, extra, playlists, volume, shuffle, repeat]);
 
   useEffect(() => {
-    engine.setVolume(muted ? 0 : volume);
+    const v = muted ? 0 : volume;
+    engine.setVolume(v);
+    youtube.setVolume(v);
+    void spotify.setVolume(v);
   }, [volume, muted]);
 
   useEffect(() => {
@@ -214,6 +235,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setToasts((t) => t.filter((x) => x.id !== id));
   }, []);
 
+  const refreshSpotify = useCallback(async () => {
+    if (!isSpotifyAuthed()) {
+      setSpotifyReady(false);
+      setSpotifyPremium(false);
+      setSpotifyName("");
+      return;
+    }
+    const profile = await fetchSpotifyProfile();
+    setSpotifyReady(Boolean(profile));
+    setSpotifyPremium(canPlaySpotifyAudio(profile));
+    setSpotifyName(profile?.name || "");
+    if (canPlaySpotifyAudio(profile)) {
+      try {
+        await spotify.ensurePlayer();
+      } catch {
+        /* starts on first play */
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const redirected = await handleSpotifyRedirect();
+        if (cancelled) return;
+        if (redirected) setSpotifyReady(true);
+      } catch (err) {
+        if (!cancelled) toast((err as Error).message || "Spotify login failed");
+      }
+      if (!cancelled) await refreshSpotify();
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshSpotify, toast]);
+
   const remember = useCallback((track: Track) => {
     setRecents((prev) => [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 40));
     if (track.source !== "catalog" && track.source !== "radio") {
@@ -246,6 +304,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setDuration(t.live ? 0 : durationHint || t.duration || 0);
       };
       try {
+        if (track.spotifyUri && spotifyPremiumRef.current) {
+          youtube.stop();
+          engine.pause();
+          setUsingYoutube(false);
+          setUsingSpotify(true);
+          await spotify.loadAndPlay(track.spotifyUri, vol);
+          if (gen !== loadGen.current) return;
+          setBuffering(false);
+          setPlaying(true);
+          markPlaying({ ...track, preview: false }, track.duration || 0);
+          return;
+        }
+
+        spotify.stop();
+        setUsingSpotify(false);
+
         if (isYoutubeTrack(track)) {
           engine.pause();
           try {
@@ -275,7 +349,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             setBuffering(false);
             setPlaying(true);
             markPlaying(preview, engine.duration || 30);
-            toast("Playing a 30-second preview — no embeddable YouTube match.");
+            toast("Playing a 30-second preview. Connect Spotify Premium for full audio.");
             return;
           }
           throw new Error("no source");
@@ -294,6 +368,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setBuffering(false);
         setPlaying(false);
         setUsingYoutube(false);
+        setUsingSpotify(false);
         toast(`Couldn’t play “${track.title}”. Skipping.`);
         window.setTimeout(() => {
           if (gen === loadGen.current) nextRef.current();
@@ -325,14 +400,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setPlaying(false);
     engine.pause();
     youtube.pause();
+    void spotify.pause();
   }, [start]);
 
   nextRef.current = next;
 
   const prev = useCallback(() => {
-    const t = youtube.active ? youtube.currentTime : engine.currentTime;
+    const t = spotify.active ? spotify.currentTime : youtube.active ? youtube.currentTime : engine.currentTime;
     if (t > 3) {
-      if (youtube.active) youtube.seek(0);
+      if (spotify.active) void spotify.seek(0);
+      else if (youtube.active) youtube.seek(0);
       else engine.seek(0);
       setProgress(0);
       return;
@@ -347,7 +424,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const offAudio = engine.on((event) => {
-      if (youtube.active) return;
+      if (youtube.active || spotify.active) return;
       if (event === "time") {
         setProgress(engine.currentTime);
         const d = engine.duration;
@@ -401,21 +478,56 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
     });
+    const offSp = spotify.on((event) => {
+      if (event === "time") {
+        setProgress(spotify.currentTime);
+        const d = spotify.duration;
+        if (d) setDuration(d);
+      }
+      if (event === "ended") nextRef.current();
+      if (event === "playing") {
+        setPlaying(true);
+        setBuffering(false);
+        setUsingSpotify(true);
+        setUsingYoutube(false);
+      }
+      if (event === "pause") setPlaying(false);
+      if (event === "waiting") setBuffering(true);
+      if (event === "error") {
+        const track = currentRef.current;
+        toast("Spotify couldn’t play that track. Need Premium on this account.");
+        if (track?.urls.length) {
+          spotify.stop();
+          setUsingSpotify(false);
+          void engine
+            .loadAndPlay(track.urls, { cors: false, volume: mutedRef.current ? 0 : volumeRef.current })
+            .then(() => {
+              setCurrent({ ...track, preview: true });
+              setPlaying(true);
+              setBuffering(false);
+            })
+            .catch(() => nextRef.current());
+        }
+      }
+    });
     return () => {
       offAudio();
       offYt();
+      offSp();
     };
   }, [toast]);
 
   useEffect(() => {
     if (!("mediaSession" in navigator)) return;
     navigator.mediaSession.setActionHandler("play", () => {
-      if (youtube.active) void youtube.play();
+      if (spotify.active) void spotify.play();
+      else if (youtube.active) void youtube.play();
       else void engine.play();
       setPlaying(true);
     });
     navigator.mediaSession.setActionHandler("pause", () => {
-      if (youtube.active) youtube.pause();
+      if (spotify.active) void spotify.pause();
+      else if (youtube.active) youtube.pause();
       else engine.pause();
       setPlaying(false);
     });
@@ -423,7 +535,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     navigator.mediaSession.setActionHandler("nexttrack", () => next());
     navigator.mediaSession.setActionHandler("seekto", (e) => {
       if (typeof e.seekTime === "number") {
-        if (youtube.active) youtube.seek(e.seekTime);
+        if (spotify.active) void spotify.seek(e.seekTime);
+        else if (youtube.active) youtube.seek(e.seekTime);
         else engine.seek(e.seekTime);
         setProgress(e.seekTime);
       }
@@ -472,6 +585,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const toggle = useCallback(() => {
     if (!currentRef.current) return;
+    if (spotify.active) {
+      if (spotify.paused) {
+        void spotify.play().then(() => setPlaying(true)).catch(() => toast("Playback was blocked."));
+      } else {
+        void spotify.pause();
+        setPlaying(false);
+      }
+      return;
+    }
     if (youtube.active) {
       if (youtube.paused) {
         void youtube.play().then(() => setPlaying(true)).catch(() => toast("Playback was blocked."));
@@ -490,7 +612,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [toast]);
 
   const seek = useCallback((t: number) => {
-    if (youtube.active) youtube.seek(t);
+    if (spotify.active) void spotify.seek(t);
+    else if (youtube.active) youtube.seek(t);
     else engine.seek(t);
     setProgress(t);
   }, []);
@@ -720,6 +843,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       lookup,
       playlistTracks,
       usingYoutube,
+      usingSpotify,
+      spotifyReady,
+      spotifyPremium,
+      spotifyName,
+      refreshSpotify,
     }),
     [
       view,
@@ -771,6 +899,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       lookup,
       playlistTracks,
       usingYoutube,
+      usingSpotify,
+      spotifyReady,
+      spotifyPremium,
+      spotifyName,
+      refreshSpotify,
     ],
   );
 

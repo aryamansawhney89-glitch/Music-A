@@ -1,6 +1,12 @@
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { PLAYLISTS } from "../data/catalog";
-import { getYoutubeKey, setYoutubeKey } from "../lib/youtube";
+import {
+  beginSpotifyLogin,
+  getSpotifyClientId,
+  logoutSpotify,
+  redirectUri,
+  setSpotifyClientId,
+} from "../lib/spotify";
 import { useStore } from "../state/store";
 import { CompassIcon, GearIcon, HomeIcon, LibraryIcon, PlusIcon, RadioIcon, SearchIcon } from "./icons";
 
@@ -66,9 +72,11 @@ export function Sidebar() {
 }
 
 export function TopBar() {
-  const { search, setSearch, go, view, toast } = useStore();
+  const { search, setSearch, go, view, toast, spotifyReady, spotifyPremium, spotifyName, refreshSpotify } = useStore();
   const [settings, setSettings] = useState(false);
-  const [key, setKey] = useState(getYoutubeKey);
+  const [clientId, setClientId] = useState(getSpotifyClientId);
+  const redirect = useMemo(() => (typeof window === "undefined" ? "" : redirectUri()), [settings]);
+
   return (
     <header className="topbar">
       <label className="search">
@@ -85,38 +93,70 @@ export function TopBar() {
           }}
         />
       </label>
-      <div className="chip">Search any song</div>
+      <button className={`chip ${spotifyPremium ? "ok" : ""}`} onClick={() => setSettings(true)}>
+        {spotifyPremium ? `Spotify · ${spotifyName || "Premium"}` : "Connect Spotify for full audio"}
+      </button>
       <button className="icon-btn" aria-label="Settings" onClick={() => setSettings(true)}>
         <GearIcon />
       </button>
       {settings && (
         <div className="modal-back" onClick={() => setSettings(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <h3>Playback</h3>
+            <h3>Full audio</h3>
             <p className="note">
-              Songs play through YouTube’s official player. A free YouTube Data API key makes matches more reliable.
-              Without one, Musica still searches public indexes for a video ID — it never rips audio.
+              Commercial songs can’t be ripped as hidden MP3s. Connect{" "}
+              <strong>Spotify Premium</strong> and Musica plays the official audio stream — no video.
             </p>
+            <ol className="steps">
+              <li>
+                Create an app at{" "}
+                <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">
+                  developer.spotify.com/dashboard
+                </a>
+              </li>
+              <li>
+                Add this Redirect URI exactly:
+                <code className="uri">{redirect}</code>
+              </li>
+              <li>Paste the Client ID, save, then connect.</li>
+            </ol>
             <label className="field">
-              YouTube Data API key
+              Spotify Client ID
               <input
-                value={key}
-                onChange={(e) => setKey(e.target.value)}
-                placeholder="Optional · AIza…"
+                value={clientId}
+                onChange={(e) => setClientId(e.target.value)}
+                placeholder="From your Spotify dashboard"
                 autoComplete="off"
               />
             </label>
+            {spotifyReady && (
+              <p className="note">
+                Signed in as {spotifyName || "Spotify"}
+                {spotifyPremium ? " · Premium" : " · Free accounts only get previews"}
+              </p>
+            )}
             <div className="row-actions">
               <button
                 className="btn primary sm"
                 onClick={() => {
-                  setYoutubeKey(key);
-                  setSettings(false);
-                  toast(key.trim() ? "Saved YouTube API key" : "Using public search only");
+                  setSpotifyClientId(clientId);
+                  void beginSpotifyLogin().catch((err: Error) => toast(err.message));
                 }}
               >
-                Save
+                {spotifyReady ? "Reconnect" : "Connect Spotify"}
               </button>
+              {spotifyReady && (
+                <button
+                  className="btn ghost sm"
+                  onClick={() => {
+                    logoutSpotify();
+                    void refreshSpotify();
+                    toast("Disconnected Spotify");
+                  }}
+                >
+                  Disconnect
+                </button>
+              )}
               <button className="btn ghost sm" onClick={() => setSettings(false)}>
                 Close
               </button>

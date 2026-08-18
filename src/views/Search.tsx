@@ -69,7 +69,7 @@ export function SearchView() {
         <div className="kicker">Search</div>
         <h1 className="page-title">Any song you can name</h1>
         <p className="lede">
-          Type an artist or title. Results come from Apple Music’s catalog and play through YouTube’s official player.
+          Type an artist or title. Connect Spotify Premium for full audio with no video. Without it, you get a 30-second preview or a visible YouTube player.
         </p>
         <Section title="Try a station">
           <div className="scroller">

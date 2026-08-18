@@ -199,7 +199,11 @@ export function TrackList({
                       <div className="t-title">{track.title}</div>
                       <div className="t-sub">
                         {track.live && <span className="live-dot" style={{ marginRight: 8 }}><i />Live</span>}
-                        {track.source === "song" && <span className="pill yt">Song</span>}
+                        {track.source === "song" && (
+                          <span className={`pill ${track.spotifyUri ? "sp" : "yt"}`}>
+                            {track.spotifyUri ? "Full" : "Song"}
+                          </span>
+                        )}
                         {track.artist}
                       </div>
                     </div>
